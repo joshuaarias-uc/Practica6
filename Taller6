@@ -1,0 +1,455 @@
+% Reto en matlab 
+%% Actividad Reto - Taller 6
+%  Lazo de control PID-RLC: análisis de estabilidad (Routh-Hurwitz)
+%  Circuito RLC: R=5, L=0.1, C=220e-6
+%  PID sintonizado: Kp=8.5, Ki=637.33, Kd=0.02
+ 
+clear; clc; close all;
+ 
+%% =========================================================
+%  1. DEFINICIÓN DE FUNCIONES DE TRANSFERENCIA
+% ==========================================================
+ 
+% Parámetros del circuito RLC
+R   = 5;
+L   = 0.1;
+C   = 220e-6;
+ 
+% Planta: G_RLC(s) = (1/LC) / (s^2 + (R/L)s + 1/LC)
+num_rlc = [1/(L*C)];
+den_rlc = [1, R/L, 1/(L*C)];
+G_RLC = tf(num_rlc, den_rlc);
+fprintf('--- Planta RLC ---\n');
+G_RLC
+ 
+% Parámetros PID (sintonizados en Taller 5)
+Kp = 8.5;
+Ki = 637.33;
+Kd = 0.02;
+ 
+% Controlador PID: C(s) = Kd*s^2 + Kp*s + Ki  (todo sobre s)
+%   C(s) = (Kd*s^2 + Kp*s + Ki) / s
+num_pid = [Kd, Kp, Ki];
+den_pid = [1, 0];
+C_PID = tf(num_pid, den_pid);
+fprintf('--- Controlador PID ---\n');
+C_PID
+ 
+%% =========================================================
+%  2. CONSTRUCCIÓN DEL LAZO CERRADO
+%     usando series, feedback (parallel no es necesario aquí)
+% ==========================================================
+ 
+% Lazo directo: C(s) * G_RLC(s)
+G_open = series(C_PID, G_RLC);
+fprintf('--- Lazo abierto C(s)*G(s) ---\n');
+G_open
+ 
+% Lazo cerrado con retroalimentación unitaria
+G_closed = feedback(G_open, 1);
+fprintf('--- Función de transferencia en lazo cerrado ---\n');
+G_closed
+ 
+%% =========================================================
+%  3. CRITERIO DE ROUTH-HURWITZ
+% ==========================================================
+ 
+% Obtenemos el denominador de la FT en lazo cerrado
+[num_cl, den_cl] = tfdata(G_closed, 'v');
+ 
+fprintf('\n=========================================\n');
+fprintf('  CRITERIO DE ROUTH-HURWITZ\n');
+fprintf('=========================================\n');
+fprintf('Polinomio característico (denominador lazo cerrado):\n');
+ 
+% Mostrar el polinomio
+n = length(den_cl) - 1;  % grado
+fprintf('Grado del polinomio: %d\n', n);
+fprintf('Coeficientes: ');
+fprintf('%.4f  ', den_cl);
+fprintf('\n');
+ 
+% Verificación de condición necesaria (todos positivos)
+if any(den_cl <= 0)
+    fprintf('\n[!] Condición necesaria FALLIDA: hay coeficientes <= 0\n');
+    fprintf('    El sistema es INESTABLE (polos en semiplano derecho).\n');
+else
+    fprintf('\nCondición necesaria OK: todos los coeficientes son positivos.\n');
+end
+ 
+% Construcción manual de la tabla de Routh
+a = den_cl(:)';   % fila de coeficientes como vector fila
+fprintf('\nConstruyendo tabla de Routh...\n');
+ 
+% Rellenar con ceros si el grado es impar para emparejar columnas
+if mod(length(a), 2) ~= 0
+    a = [a, 0];
+end
+ 
+cols = ceil(length(a) / 2);
+routh = zeros(n+1, cols);
+ 
+% Fila s^n
+routh(1, :) = a(1:2:end);
+% Fila s^(n-1)
+row2 = a(2:2:end);
+if length(row2) < cols
+    row2(end+1:cols) = 0;
+end
+routh(2, :) = row2;
+ 
+% Filas restantes
+for i = 3:(n+1)
+    for j = 1:(cols-1)
+        if routh(i-1, 1) == 0
+            routh(i-1, 1) = 1e-10;  % epsilon para caso especial
+        end
+        routh(i, j) = (routh(i-1,1)*routh(i-2,j+1) - routh(i-2,1)*routh(i-1,j+1)) / routh(i-1,1);
+    end
+end
+ 
+% Mostrar tabla
+fprintf('\nTabla de Routh:\n');
+fprintf('%-8s', 'Fila');
+for j = 1:cols
+    fprintf('%-14s', sprintf('Col %d', j));
+end
+fprintf('\n');
+for i = 1:(n+1)
+    fprintf('s^%-5d', n+1-i);
+    for j = 1:cols
+        fprintf('%-14.4f', routh(i,j));
+    end
+    fprintf('\n');
+end
+ 
+% Contar cambios de signo en la primera columna
+primera_col = routh(:, 1);
+cambios = 0;
+for i = 1:length(primera_col)-1
+    if sign(primera_col(i)) ~= sign(primera_col(i+1))
+        cambios = cambios + 1;
+    end
+end
+ 
+fprintf('\nPrimera columna: ');
+fprintf('%.4f  ', primera_col');
+fprintf('\n');
+fprintf('Número de cambios de signo: %d\n', cambios);
+ 
+if cambios == 0
+    fprintf('\n>> RESULTADO: Sistema ESTABLE (0 raíces en semiplano derecho)\n');
+else
+    fprintf('\n>> RESULTADO: Sistema INESTABLE (%d raíces en semiplano derecho)\n', cambios);
+end
+ 
+%% =========================================================
+%  4. ANÁLISIS DE ESTABILIDAD: roots, pole, pzmap
+% ==========================================================
+ 
+fprintf('\n=========================================\n');
+fprintf('  ANÁLISIS DE POLOS Y CEROS\n');
+fprintf('=========================================\n');
+ 
+% Polos con roots()
+polos_roots = roots(den_cl);
+fprintf('\nPolos (roots):\n');
+disp(polos_roots);
+ 
+% Polos con pole()
+polos_pole = pole(G_closed);
+fprintf('Polos (pole):\n');
+disp(polos_pole);
+ 
+% Ceros
+ceros = zero(G_closed);
+fprintf('Ceros (zero):\n');
+disp(ceros);
+ 
+% Verificar partes reales
+partes_reales = real(polos_pole);
+fprintf('Partes reales de los polos:\n');
+disp(partes_reales);
+ 
+if all(partes_reales < 0)
+    fprintf('>> Todos los polos en semiplano IZQUIERDO: sistema ESTABLE\n');
+else
+    fprintf('>> Existen polos en semiplano DERECHO: sistema INESTABLE\n');
+end
+ 
+% Amortiguamiento
+[Wn, Z] = damp(G_closed);
+fprintf('\nFrecuencias naturales (rad/s) y factores de amortiguamiento:\n');
+fprintf('  Wn = %.4f rad/s,  zeta = %.4f\n', [Wn'; Z']);
+ 
+%% =========================================================
+%  5. GRÁFICA SUBPLOT: Escalón + Polos y Ceros
+% ==========================================================
+ 
+figure('Name','Actividad Reto Taller 6','NumberTitle','off','Color','w');
+ 
+% --- Subplot 1: Respuesta al escalón ---
+subplot(1, 2, 1);
+[y, t] = step(G_closed);
+plot(t, y, 'b-', 'LineWidth', 2);
+grid on;
+xlabel('Tiempo (s)');
+ylabel('Amplitud');
+title('Respuesta al Escalón - Lazo Cerrado PID-RLC');
+yline(1, 'r--', 'Referencia', 'LineWidth', 1.2);
+% Marcar sobreimpulso
+[ymax, idx_max] = max(y);
+OS = (ymax - 1) * 100;
+text(t(idx_max), ymax, sprintf('  OS=%.1f%%', OS), 'Color', 'red', 'FontSize', 9);
+legend('Salida y(t)', 'Referencia');
+ 
+% --- Subplot 2: Diagrama de Polos y Ceros ---
+subplot(1, 2, 2);
+pzmap(G_closed);
+grid on;
+title('Diagrama de Polos y Ceros - Lazo Cerrado');
+axis equal;
+ 
+% Ajuste general
+sgtitle('Análisis PID-RLC en Lazo Cerrado', 'FontSize', 13, 'FontWeight', 'bold');
+ 
+fprintf('\nGráficas generadas correctamente.\n');
+ %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Pyton
+"""
+Actividad Reto - Taller 6
+Lazo de control PID-RLC: análisis de estabilidad (Routh-Hurwitz)
+Circuito RLC: R=5, L=0.1, C=220e-6
+PID sintonizado: Kp=8.5, Ki=637.33, Kd=0.02
+
+Requiere: numpy, scipy, matplotlib, control
+Instalar con: pip install numpy scipy matplotlib control
+"""
+
+import numpy as np
+import matplotlib.pyplot as plt
+import control
+
+# =========================================================
+#  1. DEFINICIÓN DE FUNCIONES DE TRANSFERENCIA
+# =========================================================
+
+# Parámetros del circuito RLC
+R   = 5
+L   = 0.1
+C   = 220e-6
+
+# Planta: G_RLC(s) = (1/LC) / (s^2 + (R/L)s + 1/LC)
+num_rlc = [1 / (L * C)]
+den_rlc = [1, R / L, 1 / (L * C)]
+G_RLC = control.tf(num_rlc, den_rlc)
+print("--- Planta RLC ---")
+print(G_RLC)
+
+# Parámetros PID (sintonizados en Taller 5)
+Kp = 8.5
+Ki = 637.33
+Kd = 0.02
+
+# C(s) = (Kd*s^2 + Kp*s + Ki) / s
+num_pid = [Kd, Kp, Ki]
+den_pid = [1, 0]
+C_PID = control.tf(num_pid, den_pid)
+print("\n--- Controlador PID ---")
+print(C_PID)
+
+# =========================================================
+#  2. LAZO ABIERTO Y CERRADO
+#     (equivalente a series + feedback de MATLAB)
+# =========================================================
+
+# series: C(s) * G_RLC(s)
+G_open = control.series(C_PID, G_RLC)
+print("\n--- Lazo abierto C(s)*G(s) ---")
+print(G_open)
+
+# feedback con retroalimentación unitaria
+G_closed = control.feedback(G_open, 1)
+print("\n--- Función de transferencia en lazo cerrado ---")
+print(G_closed)
+
+# =========================================================
+#  3. CRITERIO DE ROUTH-HURWITZ (implementación manual)
+# =========================================================
+
+def routh_hurwitz(coeffs):
+    """
+    Construye la tabla de Routh y retorna:
+      - tabla (lista de listas)
+      - número de cambios de signo en la primera columna
+    """
+    a = list(coeffs)
+    n = len(a) - 1  # grado del polinomio
+
+    # Rellenar con 0 si hace falta para emparejar columnas
+    if len(a) % 2 != 0:
+        a.append(0)
+
+    cols = len(a) // 2
+    # Inicializar tabla con ceros
+    tabla = [[0.0] * cols for _ in range(n + 1)]
+
+    # Fila 0: coeficientes de índice par  (s^n, s^(n-2), ...)
+    tabla[0] = [a[j] for j in range(0, len(a), 2)]
+    # Fila 1: coeficientes de índice impar (s^(n-1), s^(n-3), ...)
+    fila1 = [a[j] for j in range(1, len(a), 2)]
+    while len(fila1) < cols:
+        fila1.append(0.0)
+    tabla[1] = fila1
+
+    # Filas siguientes
+    for i in range(2, n + 1):
+        pivot = tabla[i-1][0]
+        if pivot == 0:
+            pivot = 1e-10  # caso especial: epsilon
+        for j in range(cols - 1):
+            tabla[i][j] = (tabla[i-1][0] * tabla[i-2][j+1] -
+                           tabla[i-2][0] * tabla[i-1][j+1]) / pivot
+
+    return tabla, n
+
+def contar_cambios(tabla):
+    primera_col = [fila[0] for fila in tabla]
+    cambios = 0
+    for i in range(len(primera_col) - 1):
+        if np.sign(primera_col[i]) != np.sign(primera_col[i+1]):
+            cambios += 1
+    return cambios, primera_col
+
+print("\n=========================================")
+print("  CRITERIO DE ROUTH-HURWITZ")
+print("=========================================")
+
+# Extraer denominador del lazo cerrado
+den_cl = np.array(G_closed.den[0][0])
+n_grado = len(den_cl) - 1
+
+print(f"Grado del polinomio característico: {n_grado}")
+print(f"Coeficientes: {np.round(den_cl, 4)}")
+
+# Condición necesaria
+if np.any(den_cl <= 0):
+    print("\n[!] Condición necesaria FALLIDA: hay coeficientes <= 0")
+    print("    El sistema podría ser INESTABLE.")
+else:
+    print("\nCondición necesaria OK: todos los coeficientes son positivos.")
+
+# Tabla de Routh
+tabla, n = routh_hurwitz(den_cl)
+cambios, primera_col = contar_cambios(tabla)
+
+print("\nTabla de Routh (primera columna):")
+for i, fila in enumerate(tabla):
+    potencia = n_grado - i
+    print(f"  s^{potencia:2d}  |  {fila[0]:12.4f}  ...", end="")
+    if fila[0] < 0:
+        print("  <- cambio de signo", end="")
+    print()
+
+print(f"\nPrimera columna: {[round(v, 4) for v in primera_col]}")
+print(f"Cambios de signo: {cambios}")
+
+if cambios == 0:
+    print("\n>> RESULTADO: Sistema ESTABLE (0 raíces en semiplano derecho)")
+else:
+    print(f"\n>> RESULTADO: Sistema INESTABLE ({cambios} raíces en semiplano derecho)")
+
+# =========================================================
+#  4. ANÁLISIS DE POLOS Y CEROS
+# =========================================================
+
+print("\n=========================================")
+print("  ANÁLISIS DE POLOS Y CEROS")
+print("=========================================")
+
+polos = control.poles(G_closed)
+ceros = control.zeros(G_closed)
+
+print("\nPolos del sistema en lazo cerrado:")
+for p in polos:
+    parte_real = p.real
+    parte_imag = p.imag
+    estabilidad = "ESTABLE" if parte_real < 0 else "INESTABLE"
+    print(f"  {p:>20.4f}   [{estabilidad}]")
+
+print("\nCeros del sistema en lazo cerrado:")
+for z in ceros:
+    print(f"  {z:>20.4f}")
+
+partes_reales = np.real(polos)
+if np.all(partes_reales < 0):
+    print("\n>> Todos los polos en semiplano IZQUIERDO: sistema ESTABLE")
+else:
+    print("\n>> Existen polos en semiplano DERECHO: sistema INESTABLE")
+
+# Factores de amortiguamiento y frecuencias naturales
+print("\nFrecuencias naturales y amortiguamiento:")
+for p in polos:
+    wn = abs(p)
+    if wn > 1e-6:
+        zeta = -p.real / wn
+        print(f"  Wn = {wn:.4f} rad/s,  zeta = {zeta:.4f}")
+
+# =========================================================
+#  5. GRÁFICA SUBPLOT: Escalón + Polos y Ceros
+# =========================================================
+
+fig, axes = plt.subplots(1, 2, figsize=(13, 5))
+fig.suptitle("Análisis PID-RLC en Lazo Cerrado", fontsize=14, fontweight='bold')
+
+# --- Subplot 1: Respuesta al escalón ---
+ax1 = axes[0]
+t_sim = np.linspace(0, 0.1, 5000)
+t_out, y_out = control.step_response(G_closed, T=t_sim)
+
+ax1.plot(t_out, y_out, 'b-', linewidth=2, label='Salida y(t)')
+ax1.axhline(y=1, color='r', linestyle='--', linewidth=1.3, label='Referencia')
+ax1.set_xlabel('Tiempo (s)')
+ax1.set_ylabel('Amplitud')
+ax1.set_title('Respuesta al Escalón - Lazo Cerrado PID-RLC')
+ax1.grid(True)
+ax1.legend()
+
+# Marcar sobreimpulso
+idx_max = np.argmax(y_out)
+ymax = y_out[idx_max]
+OS = (ymax - 1) * 100
+ax1.annotate(f'OS={OS:.1f}%',
+             xy=(t_out[idx_max], ymax),
+             xytext=(t_out[idx_max] + 0.003, ymax + 0.02),
+             color='red', fontsize=9)
+
+# --- Subplot 2: Diagrama de Polos y Ceros ---
+ax2 = axes[1]
+polos_r = np.real(polos)
+polos_i = np.imag(polos)
+ceros_r = np.real(ceros)
+ceros_i = np.imag(ceros)
+
+ax2.scatter(polos_r, polos_i, marker='x', color='red', s=120,
+            linewidths=2.5, zorder=5, label='Polos')
+if len(ceros) > 0:
+    ax2.scatter(ceros_r, ceros_i, marker='o', color='blue', s=100,
+                facecolors='none', linewidths=2, zorder=5, label='Ceros')
+
+ax2.axvline(x=0, color='k', linewidth=0.8, linestyle='-')
+ax2.axhline(y=0, color='k', linewidth=0.8, linestyle='-')
+ax2.set_xlabel('Parte Real (s⁻¹)')
+ax2.set_ylabel('Parte Imaginaria (s⁻¹)')
+ax2.set_title('Diagrama de Polos y Ceros - Lazo Cerrado')
+ax2.grid(True)
+ax2.legend()
+
+# Anotar polos
+for p in polos:
+    ax2.annotate(f'  ({p.real:.1f}, {p.imag:.1f}j)',
+                 xy=(p.real, p.imag), fontsize=7, color='darkred')
+
+plt.tight_layout()
+plt.savefig('actividad_reto_taller6.png', dpi=150, bbox_inches='tight')
+plt.show()
+print("\nGráficas guardadas como 'actividad_reto_taller6.png'")
